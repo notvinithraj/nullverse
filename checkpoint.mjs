@@ -62,9 +62,66 @@ function mindsTo(w){
   }m.day=d;
  }return m;
 }
+
+function evolutionTo(w){
+ const rand=(d,i,s)=>{let x=(Math.imul(d+731,0x9e3779b1)^Math.imul(i+97,0x85ebca6b)^Math.imul(s+13,0xc2b2ae35))>>>0;x=Math.imul(x^(x>>>16),0x7feb352d);x=Math.imul(x^(x>>>15),0x846ca68b);return ((x^(x>>>16))>>>0)/4294967296;};
+ const cap=(x,a,b)=>Math.min(b,Math.max(a,x)),names=['Ari','Lio','Neri','Sol','Eos','Tavi','Mera','Iri','Vela','Oria','Kiro','Nia'];
+ const jobs=['Grower','Researcher','Builder','Archivist','Trader'];
+ if(!w.evolution||w.evolution.version!==1||w.evolution.day>w.day){
+  w.evolution={version:1,day:0,nextId:20,births:0,retired:0,people:[],regions:REGIONS.map((s,i)=>({id:i,food:30,knowledge:0,goods:10,customs:[],exchanges:0})),news:[],worlds:[],history:[]};
+ }
+ const e=w.evolution;
+ const publish=(d,r,title,body,kind)=>{e.news.unshift({day:d,region:r,title,body,kind});e.news=e.news.slice(0,96);};
+ function spawn(d,r){
+  let available=e.people.filter(p=>p.region===r&&p.age>=16);
+  let parent=available.length?available[Math.floor(rand(d,e.nextId,2)*available.length)]:null;
+  let founder=(r+5*Math.floor(rand(d,e.nextId,3)*4))%20,id=e.nextId++;
+  const traits=parent?parent.traits.slice():[0,1,2].map(k=>Math.round(25+50*rand(0,founder,k)));
+  const p={id,name:names[id%names.length]+'-'+id,region:r,parent:parent?parent.id:founder,lineage:parent?parent.lineage:founder,generation:parent?parent.generation+1:1,born:d,age:0,traits:traits.map((v,k)=>Math.round(cap(v+(rand(d,id,k+4)-.5)*18,0,100))),role:'Learner',actions:0,contribution:0,last:'Joined the settlement',memory:[]};
+  e.people.push(p);e.births++;
+  publish(d,r,'A new generation',' '+p.name+' joins generation '+p.generation+' of the '+NAMES[p.lineage]+' lineage.','Population');
+ }
+ for(let d=e.day+1;d<=w.day;d++){
+  for(const r of e.regions)r.food=cap(r.food+1,0,1000000);
+  for(const p of e.people){
+   p.age=d-p.born;const r=e.regions[p.region];if(p.age<12)continue;
+   const priorities=[30+Math.max(0,16-r.food)*6,25+p.traits[0]*.7,24+p.traits[2]*.6,20+p.traits[1]*.5,20+p.traits[1]*.55];
+   let choice=0,best=-Infinity;for(let k=0;k<5;k++){const q=priorities[k]+rand(d,p.id,k+20)*55;if(q>best){choice=k;best=q;}}
+   p.role=jobs[choice];p.actions++;r.food=cap(r.food-.7,0,1000000);
+   if(choice===0){r.food=cap(r.food+3,0,1000000);p.last='Grew food';}
+   if(choice===1){r.knowledge+=1+p.traits[0]/100;p.last='Studied a natural pattern';}
+   if(choice===2){r.goods=cap(r.goods+2,0,1000000);p.last='Built a shared resource';}
+   if(choice===3){r.knowledge+=.4;p.last='Recorded local history';}
+   if(choice===4){let target=e.regions[(p.region+1+Math.floor(rand(d,p.id,36)*4))%5];if(r.goods>2){r.goods-=1;target.goods+=1;target.food=Math.max(0,target.food-.5);r.food+=.5;r.exchanges++;p.last='Exchanged goods with '+REGIONS[target.id].name;}else p.last='Reviewed local exchange needs';}
+   p.contribution+=1;
+   if(d%5===0){p.memory.unshift({day:d,text:p.last});p.memory=p.memory.slice(0,6);}
+   if(d%17===0&&p.age>25&&rand(d,p.id,40)<.035){p.region=(p.region+1+Math.floor(rand(d,p.id,41)*4))%5;p.last='Moved to '+REGIONS[p.region].name;publish(d,p.region,'A new resident',p.name+' relocated to '+REGIONS[p.region].name+'.','Society');}
+  }
+  let departing=e.people.filter(p=>p.age>=120+Math.floor(rand(0,p.id,51)*80));e.retired+=departing.length;
+  if(departing.length){e.people=e.people.filter(p=>!departing.includes(p));for(const p of departing)publish(d,p.region,'A generation retires',p.name+' completed a lifetime of '+p.actions+' recorded contributions.','Population');}
+  if(d%6===0&&e.people.length<100){const r=Math.floor(rand(d,2,60)*5);spawn(d,r);}
+  for(const r of e.regions){
+   if(d%21===r.id&&d>=21&&r.customs.length<8){const pool=['A shared harvest day','An archive reading circle','An annual sky observation','A local craft exchange','A public learning gathering','A community garden','A storytelling festival','A tradition of welcoming newcomers'];const label=pool[(r.id+r.customs.length*3)%pool.length];r.customs.push({day:d,label});publish(d,r.id,'Culture evolves',REGIONS[r.id].name+' adopted '+label.toLowerCase()+'.','Culture');}
+   if(d%12===r.id&&d>12){const residents=e.people.filter(p=>p.region===r.id);publish(d,r.id,REGIONS[r.id].name+' Gazette',residents.length+' descendants now live here; local research holds '+Math.floor(r.knowledge)+' knowledge units.','News');}
+  }
+  if(d%12===0){e.history.push({day:d,population:20+e.people.length,births:e.births,knowledge:Math.round(e.regions.reduce((n,r)=>n+r.knowledge,0))});e.history=e.history.slice(-120);}
+  e.day=d;
+ }
+ // The original nested-world milestone is retained; each layer has its own bounded state.
+ if(w.nested){
+  const elapsed=Math.max(0,w.day-w.nested.born),target=elapsed*3;
+  if(!e.worlds.length)e.worlds.push({id:'001.1',parent:'001',depth:1,created:0,day:0,population:6,food:20,knowledge:0,events:[],child:false});
+  for(let i=0;i<e.worlds.length;i++){
+   const n=e.worlds[i],maxDay=Math.max(0,Math.min(Number.MAX_SAFE_INTEGER,Math.floor(target*Math.pow(3,i))-n.created));
+   while(n.day<maxDay){n.day++;const d=n.day;n.food=cap(n.food+Math.floor(rand(d,i,71)*8)-Math.ceil(n.population/12),0,1000000);n.knowledge+=1+Math.floor(rand(d,i,72)*3);if(d%9===0&&n.food>8&&n.population<96)n.population++;if(d%31===0&&n.population>6&&n.food<3)n.population--;if(d%25===0){n.events.unshift({day:d,text:'Population '+n.population+' · knowledge '+n.knowledge});n.events=n.events.slice(0,12);}if(!n.child&&n.depth<3&&n.knowledge>=160){n.child=true;e.worlds.push({id:n.id+'.1',parent:n.id,depth:n.depth+1,created:d*3,day:0,population:6,food:20,knowledge:0,events:[],child:false});n.events.unshift({day:d,text:'A new model world has been created.'});}}
+  }
+ }
+ return e;
+}
+
 import fs from 'node:fs';
 const genesis=Date.parse('2026-12-10T23:33:00Z');
 const a=createWorld(174921,genesis),b=createWorld(174921,genesis);advance(a,100);mindsTo(a);advance(b,37);mindsTo(b);advance(b,63);mindsTo(b);if(JSON.stringify(a.minds)!==JSON.stringify(b.minds)||a.minds.total!==300||a.minds.agents.some(x=>x.beliefs.some(y=>y<0||y>100)))throw Error('Cognition invariant failed');
 let w=createWorld(174921,genesis);
 if(fs.existsSync('world.json')){const prev=JSON.parse(fs.readFileSync('world.json','utf8'));if(prev.version!==VERSION||prev.createdAt!==genesis)throw Error('Invalid checkpoint');w=prev;}
-const target=Math.max(0,Math.floor((Date.now()-genesis)/DAY_MS));while(w.day<target)advance(w,Math.min(1440,target-w.day));mindsTo(w);w.lastTick=genesis+w.day*DAY_MS;fs.writeFileSync('world.json',JSON.stringify(w));console.log('Checkpoint day',w.day,'conversations',w.minds.total);
+const target=Math.max(0,Math.floor((Date.now()-genesis)/DAY_MS));while(w.day<target)advance(w,Math.min(1440,target-w.day));mindsTo(w);evolutionTo(w);w.lastTick=genesis+w.day*DAY_MS;fs.writeFileSync('world.json',JSON.stringify(w));console.log('Checkpoint day',w.day,'conversations',w.minds.total);
