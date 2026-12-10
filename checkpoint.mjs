@@ -1,0 +1,54 @@
+const VERSION = 1;
+const DAY_MS = 60000;
+const REGIONS = [
+ {name:'Aster Reach',x:26,y:35,terrain:'Forest'}, {name:'Vesper Basin',x:45,y:61,terrain:'River'}, {name:'Meridian',x:67,y:29,terrain:'Highlands'}, {name:'Solace Coast',x:76,y:64,terrain:'Coast'}, {name:'Eidolon Vale',x:38,y:22,terrain:'Grassland'}
+];
+const NAMES=['Iona','Vey','Soren','Nyra','Eli','Kael','Mira','Tarin','Asha','Orin','Luma','Nox','Rhea','Vale','Sia','Eren','Koa','Lyra','Tess','Oren'];
+const TECH=[{name:'Irrigation',threshold:22},{name:'Written language',threshold:47},{name:'Renewable energy',threshold:78},{name:'Computing',threshold:115},{name:'World modeling',threshold:155}];
+const WORDS=['ora','vel','nai','su','esh','lum','ka','thi','ae','ren','noa','vi'];
+function random(w){let x=w.seed|0;x^=x<<13;x^=x>>>17;x^=x<<5;w.seed=x>>>0;return w.seed/4294967296;}
+const clamp=(v,l,h)=>Math.min(h,Math.max(l,v));
+function pick(w,a){return a[Math.floor(random(w)*a.length)];}
+function add(w,kind,text,region=null){w.events.unshift({id:++w.seq,day:w.day,kind,text,region});w.events=w.events.slice(0,240);}
+function createWorld(seed=174921,now=Date.now()){
+ const w={version:VERSION,seed:(seed>>>0)||1,day:0,seq:0,createdAt:now,lastTick:now,agents:[],settlements:REGIONS.map((r,i)=>({...r,id:i,food:15,knowledge:0,materials:4,energy:0,tech:[],lexicon:[],council:false,archive:[],trade:0})),events:[],nested:null,history:[],tradeTotal:0};
+ NAMES.forEach((name,i)=>{let region=i%5;w.agents.push({id:i,name,region,role:'Explorer',energy:65+Math.round(random(w)*30),curiosity:Math.round(random(w)*100),sociability:Math.round(random(w)*100),skill:Math.round(random(w)*100),memory:[],bonds:{},actions:0,last:'Arrived in '+REGIONS[region].name});});
+ add(w,'origin','Twenty inhabitants arrived. No history exists before this moment.'); record(w);return w;
+}
+function record(w){w.history.push({day:w.day,knowledge:Math.round(w.settlements.reduce((n,s)=>n+s.knowledge,0)),food:Math.round(w.settlements.reduce((n,s)=>n+s.food,0)),trade:w.tradeTotal});w.history=w.history.slice(-120);}
+function remember(a,text,day){a.last=text;a.memory.unshift({day,text});a.memory=a.memory.slice(0,12);a.actions++;}
+function step(w){
+ w.day++;
+ for(const s of w.settlements){s.food=Math.max(0,s.food-1);s.energy=clamp(s.energy+(s.tech.includes('Renewable energy')?3:0),0,150);}
+ const agents=[...w.agents];for(let i=agents.length-1;i>0;i--){let j=Math.floor(random(w)*(i+1));[agents[i],agents[j]]=[agents[j],agents[i]];}
+ for(const a of agents){const s=w.settlements[a.region];const peers=w.agents.filter(b=>b.region===a.region&&b.id!==a.id);let action;
+  if(a.energy<28){action='rest';}else if(s.food<7){action='forage';}else{const scores={forage:28+Math.max(0,18-s.food)*4,study:25+a.curiosity*.65,build:20+a.skill*.55,connect:16+a.sociability*.6,explore:15+a.curiosity*.3,trade:s.council?35:10};action=Object.entries(scores).map(([k,v])=>[k,v+random(w)*65]).sort((x,y)=>y[1]-x[1])[0][0];}
+  let msg='';
+  if(action==='rest'){a.energy=clamp(a.energy+36,0,100);a.role='Resting';msg='Rested and recovered energy';}
+  else if(action==='forage'){s.food+=2+Math.floor(random(w)*4)+(s.tech.includes('Irrigation')?2:0);a.energy-=8;a.role='Gatherer';msg='Gathered food for '+s.name;}
+  else if(action==='study'){s.knowledge+=1+a.curiosity/100;a.energy-=10;a.role='Scholar';msg='Investigated patterns in the world';}
+  else if(action==='build'){s.materials+=1+Math.floor(random(w)*3);s.knowledge+=.3;a.energy-=9;a.role='Builder';msg='Improved local infrastructure';}
+  else if(action==='connect'&&peers.length){let b=pick(w,peers);a.bonds[b.id]=clamp((a.bonds[b.id]||0)+1,0,100);b.bonds[a.id]=clamp((b.bonds[a.id]||0)+1,0,100);a.energy-=5;a.role='Diplomat';msg='Shared ideas with '+b.name;if(a.bonds[b.id]===5)add(w,'society',a.name+' and '+b.name+' formed a lasting alliance.',s.id);}
+  else if(action==='trade'&&s.food>=12){let options=w.settlements.filter(t=>t.id!==s.id&&t.food<s.food-3);if(options.length){let t=pick(w,options);s.food-=3;t.food+=3;s.materials+=1;s.trade++;w.tradeTotal++;a.role='Trader';a.energy-=6;msg='Traded food with '+t.name;if(w.tradeTotal%8===1)add(w,'trade',s.name+' opened a trade exchange with '+t.name+'.',s.id);}else{msg='Surveyed trade demand';a.energy-=3;}}
+  else{a.energy-=7;a.role='Explorer';s.knowledge+=.5;msg='Mapped the terrain near '+s.name;if(random(w)<.055){const t=pick(w,w.settlements.filter(x=>x.id!==s.id));a.region=t.id;msg='Migrated from '+s.name+' to '+t.name;add(w,'migration',a.name+' migrated to '+t.name+'.',t.id);}}
+  if(s.food>0&&a.energy<80){s.food=Math.max(0,s.food-.35);a.energy+=4;} a.energy=clamp(a.energy,0,100);remember(a,msg,w.day);
+ }
+ for(const s of w.settlements){
+  for(const t of TECH){if(s.knowledge>=t.threshold&&!s.tech.includes(t.name)){s.tech.push(t.name);add(w,'discovery',s.name+' discovered '+t.name+'.',s.id);}}
+  if(!s.council&&s.knowledge>=14){s.council=true;add(w,'society',s.name+' formed a council to coordinate shared resources.',s.id);}
+  if(s.tech.includes('Written language')&&s.lexicon.length<12&&random(w)<.25){const word=pick(w,WORDS)+pick(w,WORDS);const meanings=['water','sky','home','memory','friend','light','time','seed','river','dream','world','truth'];if(!s.lexicon.some(x=>x.word===word)){const entry={word,meaning:meanings[s.lexicon.length]};s.lexicon.push(entry);add(w,'culture',s.name+' coined “'+word+'” — '+entry.meaning+'.',s.id);}}
+  if(s.tech.includes('Written language')&&w.day%10===0){s.archive.unshift({day:w.day,title:'The '+s.name+' Chronicle',text:'Our stores hold '+Math.floor(s.food)+' food. '+w.agents.filter(a=>a.region===s.id).length+' inhabitants call this place home. We have discovered '+s.tech.join(', ')+'.'});s.archive=s.archive.slice(0,8);}
+  if(!w.nested&&s.tech.includes('World modeling')){w.nested={founder:s.name,born:w.day,day:0,population:6,knowledge:0,events:[{day:0,text:'A miniature model world began with six simulated entities.'}]};add(w,'anomaly',s.name+' created a miniature simulation inside NULLVERSE.',s.id);}
+ }
+ if(w.nested){const n=w.nested;n.day+=3;n.knowledge+=Math.floor(random(w)*3)+1;if(n.day%15===0&&n.population<100){n.population+=1+Math.floor(random(w)*3);n.events.unshift({day:n.day,text:'The inner model grew to '+n.population+' entities.'});}if(n.knowledge>=50&&!n.questioned){n.questioned=true;n.events.unshift({day:n.day,text:'The inner model generated a hypothesis: its rules may have an external origin.'});add(w,'anomaly','The nested simulation generated a hypothesis about an external world.');}n.events=n.events.slice(0,12);}
+ if(w.day%5===0)record(w);return w;
+}
+function advance(w,count=1){for(let i=0;i<Math.min(1440,Math.max(0,Math.floor(count)));i++)step(w);return w;}
+function catchUp(w,now=Date.now()){const elapsed=Math.max(0,Math.floor((now-w.lastTick)/DAY_MS));const days=Math.min(elapsed,1440);advance(w,days);if(elapsed>1440){add(w,'system','Offline catch-up capped at 1,440 days.');}if(elapsed)w.lastTick+=elapsed*DAY_MS;return days;}
+import fs from 'node:fs';
+const genesis=Date.parse('2026-12-10T23:33:00Z');
+let w=createWorld(174921,genesis);
+if(fs.existsSync('world.json')){const prev=JSON.parse(fs.readFileSync('world.json','utf8'));if(prev.version!==VERSION||prev.createdAt!==genesis)throw new Error('Invalid checkpoint');w=prev;}
+const target=Math.max(0,Math.floor((Date.now()-genesis)/DAY_MS));
+while(w.day<target)advance(w,Math.min(1440,target-w.day));
+w.lastTick=genesis+w.day*DAY_MS;fs.writeFileSync('world.json',JSON.stringify(w));console.log('Checkpoint day',w.day);
