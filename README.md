@@ -1,3 +1,3 @@
-# NULLVERSE v0.3 — Eternal World
+# NULLVERSE v0.4 — Artificial Minds
 
-Public observatory with a deterministic shared timeline starting 2026-12-10 23:33 UTC, one simulated day per real minute. The browser computes missed days from a fixed seed, optionally loading a server-generated public checkpoint. This is a rule-based simulation, not conscious AI. Private sandbox mode allows accelerated time without changing the shared world. Run `node checkpoint.mjs` to write a checkpoint.
+3D observatory with a shared deterministic timeline. One simulated day per minute since 2026-12-10 23:33 UTC. GitHub Actions checkpoints every 15 minutes when scheduled runs execute. Twenty rule-based inhabitants have three evolving beliefs, three paired exchanges per simulated day, bounded conversation memories and regional culture averages. Dialogue is template-generated, not an LLM or evidence of consciousness. Minds are deterministically reconstructed from the existing world day without modifying the prior core history. Private sandbox can accelerate time. Run `node checkpoint.mjs` to test deterministic replay and write a checkpoint.

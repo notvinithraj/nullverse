@@ -45,10 +45,26 @@ function step(w){
 }
 function advance(w,count=1){for(let i=0;i<Math.min(1440,Math.max(0,Math.floor(count)));i++)step(w);return w;}
 function catchUp(w,now=Date.now()){const elapsed=Math.max(0,Math.floor((now-w.lastTick)/DAY_MS));const days=Math.min(elapsed,1440);advance(w,days);if(elapsed>1440){add(w,'system','Offline catch-up capped at 1,440 days.');}if(elapsed)w.lastTick+=elapsed*DAY_MS;return days;}
+function mindsTo(w){
+ const rand=(d,i,s)=>{let n=(Math.imul(d+1,0x9e3779b1)^Math.imul(i+17,0x85ebca6b)^Math.imul(s+11,0xc2b2ae35))>>>0;n=Math.imul(n^(n>>>16),0x7feb352d);n=Math.imul(n^(n>>>15),0x846ca68b);return ((n^(n>>>16))>>>0)/4294967296};
+ const cap=x=>Math.max(0,Math.min(100,x)),topics=['Exploration','Cooperation','Continuity'];
+ if(!w.minds||w.minds.version!==1||w.minds.day>w.day)w.minds={version:1,day:0,agents:w.agents.map(a=>({id:a.id,beliefs:[0,1,2].map(t=>Math.round(20+60*rand(0,a.id,t))),memory:[],conversations:0})),dialogues:[],total:0};
+ const m=w.minds,n=m.agents.length;
+ for(let d=m.day+1;d<=w.day;d++){
+  for(let k=0;k<3;k++){
+   const ai=Math.floor(rand(d,k,4)*n),bi=(ai+1+Math.floor(rand(d,k,5)*(n-1)))%n,t=Math.floor(rand(d,k,6)*3),a=m.agents[ai],b=m.agents[bi],before=a.beliefs[t],delta=b.beliefs[t]-before,open=rand(d,k,7)<.8,shift=open?Math.round(delta*.14):0,otherShift=Math.round(-delta*.07);
+   a.beliefs[t]=cap(before+shift);b.beliefs[t]=cap(b.beliefs[t]+otherShift);
+   const first=before>=50?['We should explore the unknown.','Shared effort can improve our world.','We should preserve what we have learned.'][t]:['We should study familiar places first.','Independent choices matter too.','We should be willing to revise old ideas.'][t];
+   const reply=Math.abs(delta)<=18?'We share some of the same priorities.':open?'I see it differently, but your view is worth considering.':'I still prefer my own approach.';
+   m.dialogues.unshift({day:d,from:a.id,to:b.id,topic:topics[t],first,reply,shift});m.dialogues=m.dialogues.slice(0,36);
+   for(const [x,y,z] of [[a,b,shift],[b,a,otherShift]]){x.memory.unshift({day:d,peer:y.id,topic:topics[t],shift:z});x.memory=x.memory.slice(0,8);x.conversations++}
+   m.total++;
+  }m.day=d;
+ }return m;
+}
 import fs from 'node:fs';
 const genesis=Date.parse('2026-12-10T23:33:00Z');
+const a=createWorld(174921,genesis),b=createWorld(174921,genesis);advance(a,100);mindsTo(a);advance(b,37);mindsTo(b);advance(b,63);mindsTo(b);if(JSON.stringify(a.minds)!==JSON.stringify(b.minds)||a.minds.total!==300||a.minds.agents.some(x=>x.beliefs.some(y=>y<0||y>100)))throw Error('Cognition invariant failed');
 let w=createWorld(174921,genesis);
-if(fs.existsSync('world.json')){const prev=JSON.parse(fs.readFileSync('world.json','utf8'));if(prev.version!==VERSION||prev.createdAt!==genesis)throw new Error('Invalid checkpoint');w=prev;}
-const target=Math.max(0,Math.floor((Date.now()-genesis)/DAY_MS));
-while(w.day<target)advance(w,Math.min(1440,target-w.day));
-w.lastTick=genesis+w.day*DAY_MS;fs.writeFileSync('world.json',JSON.stringify(w));console.log('Checkpoint day',w.day);
+if(fs.existsSync('world.json')){const prev=JSON.parse(fs.readFileSync('world.json','utf8'));if(prev.version!==VERSION||prev.createdAt!==genesis)throw Error('Invalid checkpoint');w=prev;}
+const target=Math.max(0,Math.floor((Date.now()-genesis)/DAY_MS));while(w.day<target)advance(w,Math.min(1440,target-w.day));mindsTo(w);w.lastTick=genesis+w.day*DAY_MS;fs.writeFileSync('world.json',JSON.stringify(w));console.log('Checkpoint day',w.day,'conversations',w.minds.total);
